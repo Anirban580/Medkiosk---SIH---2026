@@ -12,7 +12,17 @@ import { Hospital, Leaf, Mail } from "lucide-react";
 import Index from "./pages/Index";
 import KioskDemo from "./pages/KioskDemo";
 import NotFound from "./pages/NotFound";
-
+import Login from "./pages/Login";
+import EmailLogin from "./pages/EmailLogin";
+import PatientLogin from "./pages/PatientLogin";
+import DoctorLogin from "./pages/DoctorLogin";
+import PatientHealthForm from "./pages/PatientHealthForm";
+import PatientSuccess from "./pages/PatientSuccess";
+import HospitalVerification from "./pages/HospitalVerification";
+import DoctorVerification from "./pages/DoctorVerification";
+import DoctorDashboard from "./pages/DoctorDashboard";
+import ABHAVerification from "./pages/ABHAVerification";
+import HospitalCodeVerification from "./pages/HospitalCodeVerification";
 const queryClient = new QueryClient();
 
 const App = () => (
@@ -25,15 +35,48 @@ const App = () => (
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/kiosk" element={<KioskDemo />} />
-            <Route
-              path="/hospitals"
-              element={
-                <PlaceholderPage
-                  title="For Hospitals & Institutions"
-                  description="A dedicated overview for hospital administrators covering HIS/EMR integration, deployment models, and ROI is coming together here."
-                  icon={Hospital}
-                />
-              }
+            <Route path="/Login" element={<Login />} />
+
+<Route
+  path="/patient-health"
+  element={<PatientHealthForm />}
+/>
+
+<Route
+  path="/patient-success"
+  element={<PatientSuccess />}
+/>
+
+<Route
+  path="/doctor-login"
+  element={<DoctorLogin />}
+/>
+
+<Route
+  path="/hospital-verification"
+  element={<HospitalVerification />}
+/>
+
+<Route
+  path="/doctor-verification"
+  element={<DoctorVerification />}
+/>
+
+<Route
+  path="/hospital-code-verification"
+  element={<HospitalCodeVerification />}
+/>
+
+<Route
+  path="/doctor-dashboard"
+  element={<DoctorDashboard />}
+/>
+            <Route path="/email-login" element={<EmailLogin />} />
+            <Route path="/patient-login" element={<PatientLogin />} />
+            <Route path="/doctor-login" element={<DoctorLogin />} />
+            <Route 
+              path="/hospitals" 
+              element={<ABHAVerification />} 
             />
             <Route
               path="/ayush"

@@ -1,23 +1,46 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { handleDemo } from "./routes/demo";
+import path from "path";
+
+import { db } from "./db";
+import authRoutes from "./routes/auth";
+import patientRoutes from "./routes/patients";
+import aiRoutes from "./routes/ai";
 
 export function createServer() {
   const app = express();
 
-  // Middleware
-  app.use(cors());
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
+  console.log("Database ready:", !!db);
 
-  // Example API routes
-  app.get("/api/ping", (_req, res) => {
-    const ping = process.env.PING_MESSAGE ?? "ping";
-    res.json({ message: ping });
+  app.use(cors());
+
+  // Allow larger JSON requests for document uploads
+  app.use(express.json({ limit: "20mb" }));
+
+  // Allow doctors to open uploaded documents
+  app.use(
+    "/uploads",
+    express.static(path.join(process.cwd(), "uploads"))
+  );
+
+  // Health check
+  app.get("/api/health", (req, res) => {
+    res.json({
+      success: true,
+      message: "MediKiosk backend is running!",
+    });
   });
 
-  app.get("/api/demo", handleDemo);
+  // Authentication routes
+  app.use("/api/auth", authRoutes);
+
+  // Patient and kiosk routes
+  app.use("/api/patients", patientRoutes);
+
+  // Gemini AI routes
+  app.use("/api/ai", aiRoutes);
 
   return app;
-}
+} 
+ 
