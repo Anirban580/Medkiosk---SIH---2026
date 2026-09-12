@@ -68,6 +68,11 @@ const steps = [
   { title: "Summary", icon: FileText },
 ];
 
+type UploadedDocument = {
+  file: File;
+  extractedText: string;
+};
+
 export default function KioskDemo() {
   const navigate = useNavigate();
 
@@ -85,7 +90,10 @@ export default function KioskDemo() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  const [uploadedDocuments, setUploadedDocuments] = useState<File[]>([]);
+  const [uploadedDocuments, setUploadedDocuments] = useState<
+    UploadedDocument[]
+  >([]);
+
   const [uploadingDocuments, setUploadingDocuments] = useState(false);
 
   const [aiSummary, setAiSummary] = useState("");
@@ -169,9 +177,11 @@ export default function KioskDemo() {
       return true;
     } catch (error) {
       console.error("Kiosk session error:", error);
+
       setError(
         "Unable to connect to the MediKiosk server. Please try again.",
       );
+
       return false;
     }
   };
@@ -280,7 +290,9 @@ export default function KioskDemo() {
 
     recognition.onerror = (event: any) => {
       console.error("Speech recognition error:", event);
+
       setIsListening(false);
+
       setError(
         "We could not capture your voice. Please try again.",
       );
@@ -293,7 +305,7 @@ export default function KioskDemo() {
     recognition.start();
   };
 
-  /* DOCUMENT UPLOAD */
+  /* DOCUMENT UPLOAD + OCR */
   const handleDocumentSelect = async (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
@@ -355,12 +367,24 @@ export default function KioskDemo() {
           );
         }
 
-        setUploadedDocuments((prev) => [...prev, file]);
+        const extractedText =
+          typeof data.extractedText === "string"
+            ? data.extractedText.trim()
+            : "";
+
+        setUploadedDocuments((prev) => [
+          ...prev,
+          {
+            file,
+            extractedText,
+          },
+        ]);
       }
     } catch (error) {
-      console.error("Document upload error:", error);
+      console.error("Document upload/OCR error:", error);
+
       setError(
-        "The document could not be stored. Please try again.",
+        "The document could not be processed. Please try again.",
       );
     } finally {
       setUploadingDocuments(false);
@@ -383,6 +407,7 @@ export default function KioskDemo() {
         },
         body: JSON.stringify({
           complaint,
+
           responses: selectedChips.map((responseText) => ({
             question: `Patient information about ${
               complaint || "condition"
@@ -390,11 +415,15 @@ export default function KioskDemo() {
             responseText,
             responseSource: "touch_or_voice",
           })),
-          documents: uploadedDocuments.map((file) => ({
-            original_name: file.name,
-            document_type: file.type,
-            extracted_text: null,
-          })),
+
+          documents: uploadedDocuments.map(
+            ({ file, extractedText }) => ({
+              original_name: file.name,
+              document_type: file.type,
+              extracted_text: extractedText || null,
+            }),
+          ),
+
           language,
         }),
       });
@@ -407,7 +436,10 @@ export default function KioskDemo() {
         );
       }
 
-      setAiSummary(data.summary || "No AI summary was generated.");
+      setAiSummary(
+        data.summary || "No AI summary was generated.",
+      );
+
       return true;
     } catch (error) {
       console.error("Gemini summary error:", error);
@@ -434,17 +466,23 @@ export default function KioskDemo() {
 
     const fallbackSummary = [
       `Chief Complaint: ${complaint || "Not provided"}`,
+
       `History: ${
         selectedChips.length
           ? selectedChips.join(", ")
           : "Not provided"
       }`,
+
       `Documents uploaded: ${
         uploadedDocuments.length
-          ? uploadedDocuments.map((file) => file.name).join(", ")
+          ? uploadedDocuments
+              .map(({ file }) => file.name)
+              .join(", ")
           : "None"
       }`,
+
       `Language: ${language || "Not provided"}`,
+
       `Triage Status: ${
         redFlag
           ? "Priority review required"
@@ -474,6 +512,7 @@ export default function KioskDemo() {
           data.message ||
             "Unable to save the patient response.",
         );
+
         return false;
       }
 
@@ -561,10 +600,13 @@ export default function KioskDemo() {
               disabled={i > step}
               className={cn(
                 "grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 text-sm font-bold transition-colors",
+
                 i === step &&
                   "border-teal-700 bg-teal-700 text-white",
+
                 i < step &&
                   "cursor-pointer border-teal-600 bg-teal-50 text-teal-700",
+
                 i > step &&
                   "border-border text-muted-foreground",
               )}
@@ -580,6 +622,7 @@ export default function KioskDemo() {
               <div
                 className={cn(
                   "mx-2 h-0.5 flex-1 rounded-full",
+
                   i < step
                     ? "bg-teal-600"
                     : "bg-border",
@@ -618,6 +661,7 @@ export default function KioskDemo() {
                   onClick={() => setLanguage(l)}
                   className={cn(
                     "rounded-full border px-4 py-2 text-sm font-medium transition-colors",
+
                     language === l
                       ? "border-teal-700 bg-teal-700 text-white"
                       : "border-border bg-background hover:border-teal-300",
@@ -665,6 +709,7 @@ export default function KioskDemo() {
               <span
                 className={cn(
                   "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md border-2",
+
                   consent
                     ? "border-teal-700 bg-teal-700 text-white"
                     : "border-border",
@@ -702,6 +747,7 @@ export default function KioskDemo() {
                   onClick={() => selectComplaint(c)}
                   className={cn(
                     "rounded-full border px-4 py-2 text-sm font-medium transition-colors",
+
                     complaint === c
                       ? "border-teal-700 bg-teal-700 text-white"
                       : "border-border bg-background hover:border-teal-300",
@@ -725,6 +771,7 @@ export default function KioskDemo() {
                       onClick={() => toggleChip(chip)}
                       className={cn(
                         "rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors",
+
                         selectedChips.includes(chip)
                           ? "border-teal-600 bg-teal-50 text-teal-800"
                           : "border-border bg-background hover:border-teal-300",
@@ -783,7 +830,7 @@ export default function KioskDemo() {
 
               <span className="text-sm font-semibold text-teal-800">
                 {uploadingDocuments
-                  ? "Uploading..."
+                  ? "Uploading and reading..."
                   : "Upload a document"}
               </span>
 
@@ -803,35 +850,51 @@ export default function KioskDemo() {
 
             {uploadedDocuments.length > 0 && (
               <div className="mt-5 space-y-3">
-                {uploadedDocuments.map((file, index) => (
-                  <div
-                    key={`${file.name}-${index}`}
-                    className="rounded-xl border border-border bg-secondary/50 p-4"
-                  >
-                    <div className="flex items-center gap-2">
-                      <FileText className="h-4 w-4 text-teal-700" />
-                      <span className="text-sm font-semibold text-foreground">
-                        {file.name}
-                      </span>
+                {uploadedDocuments.map(
+                  ({ file, extractedText }, index) => (
+                    <div
+                      key={`${file.name}-${index}`}
+                      className="rounded-xl border border-border bg-secondary/50 p-4"
+                    >
+                      <div className="flex items-center gap-2">
+                        <FileText className="h-4 w-4 text-teal-700" />
+
+                        <span className="text-sm font-semibold text-foreground">
+                          {file.name}
+                        </span>
+                      </div>
+
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {(file.size / 1024).toFixed(1)} KB
+                      </p>
+
+                      {extractedText ? (
+                        <>
+                          <p className="mt-2 text-xs font-semibold text-teal-700">
+                            ✓ OCR text extracted
+                          </p>
+
+                          <div className="mt-2 max-h-32 overflow-auto rounded-lg bg-background p-3 text-xs leading-5 text-foreground">
+                            {extractedText}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="mt-2 text-xs text-amber-700">
+                          No readable text was extracted from this
+                          document.
+                        </p>
+                      )}
                     </div>
-
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {(file.size / 1024).toFixed(1)} KB
-                    </p>
-
-                    <p className="mt-1 text-xs text-teal-700">
-                      Stored in patient session
-                    </p>
-                  </div>
-                ))}
+                  ),
+                )}
               </div>
             )}
 
             <div className="mt-5 rounded-xl border border-teal-200 bg-teal-50 p-4">
               <p className="text-sm text-teal-900">
-                Documents are stored with this patient session.
-                OCR extraction is not yet enabled, so Gemini will
-                not claim to have read the document contents.
+                Image documents are processed with OCR. The extracted
+                text is then provided to Gemini when preparing the
+                pre-consultation summary.
               </p>
             </div>
           </div>
@@ -873,22 +936,27 @@ export default function KioskDemo() {
             <dl className="mt-3 divide-y divide-border rounded-xl border border-border">
               {[
                 ["ABHA ID", abhaId || "—"],
+
                 ["Chief Complaint", complaint || "—"],
+
                 [
                   "History",
                   selectedChips.length
                     ? selectedChips.join(", ")
                     : "—",
                 ],
+
                 [
                   "Prior Documents",
                   uploadedDocuments.length
                     ? uploadedDocuments
-                        .map((file) => file.name)
+                        .map(({ file }) => file.name)
                         .join(", ")
                     : "None uploaded",
                 ],
+
                 ["Language", language || "—"],
+
                 [
                   "Triage Status",
                   redFlag
@@ -930,7 +998,11 @@ export default function KioskDemo() {
           <Button
             variant="ghost"
             onClick={goBack}
-            disabled={step === 0 || generatingSummary || savingResponse}
+            disabled={
+              step === 0 ||
+              generatingSummary ||
+              savingResponse
+            }
             className="rounded-full"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -957,7 +1029,10 @@ export default function KioskDemo() {
           ) : (
             <Button
               onClick={handleFinish}
-              disabled={savingResponse || generatingSummary}
+              disabled={
+                savingResponse ||
+                generatingSummary
+              }
               className="rounded-full px-6"
             >
               {savingResponse
@@ -973,5 +1048,4 @@ export default function KioskDemo() {
       </div>
     </div>
   );
-} 
-
+}

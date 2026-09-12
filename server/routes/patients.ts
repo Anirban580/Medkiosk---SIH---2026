@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db } from "../db";
 import fs from "fs";
 import path from "path";
+import { createWorker } from "tesseract.js";
 
 const router = Router();
 
@@ -271,172 +272,257 @@ router.post("/kiosk/:sessionId/response", (req, res) => {
 });
 
 /* =========================================================
-   DOCUMENT UPLOAD
+   DOCUMENT UPLOAD + OCR
    ========================================================= */
 
-router.post("/kiosk/:sessionId/document", (req, res) => {
-  try {
-    const { sessionId } = req.params;
+router.post(
+  "/kiosk/:sessionId/document",
+  async (req, res) => {
+    try {
+      const { sessionId } = req.params;
 
-    const {
-      fileName,
-      mimeType,
-      fileData,
-    } = req.body;
-
-    if (!fileName || !mimeType || !fileData) {
-      return res.status(400).json({
-        success: false,
-        message: "File information is missing.",
-      });
-    }
-
-    const session = db
-      .prepare(
-        "SELECT id FROM kiosk_sessions WHERE session_id = ?"
-      )
-      .get(sessionId);
-
-    if (!session) {
-      return res.status(404).json({
-        success: false,
-        message: "Kiosk session not found.",
-      });
-    }
-
-    const uploadFolder = path.join(
-      process.cwd(),
-      "uploads"
-    );
-
-    if (!fs.existsSync(uploadFolder)) {
-      fs.mkdirSync(uploadFolder, {
-        recursive: true,
-      });
-    }
-
-    const safeFileName = fileName.replace(
-      /[^a-zA-Z0-9._-]/g,
-      "_"
-    );
-
-    const storedName = `${sessionId}-${Date.now()}-${safeFileName}`;
-
-    const filePath = path.join(
-      uploadFolder,
-      storedName
-    );
-
-    const base64Data = fileData.includes(",")
-      ? fileData.split(",")[1]
-      : fileData;
-
-    const buffer = Buffer.from(base64Data, "base64");
-
-    fs.writeFileSync(filePath, buffer);
-
-    const result = db
-      .prepare(`
-        INSERT INTO medical_documents (
-          session_id,
-          original_name,
-          stored_name,
-          file_path,
-          mime_type,
-          document_type
-        )
-        VALUES (?, ?, ?, ?, ?, ?)
-      `)
-      .run(
-        sessionId,
+      const {
         fileName,
-        storedName,
-        filePath,
         mimeType,
-        "Medical Document"
+        fileData,
+      } = req.body;
+
+      if (!fileName || !mimeType || !fileData) {
+        return res.status(400).json({
+          success: false,
+          message: "File information is missing.",
+        });
+      }
+
+      const session = db
+        .prepare(
+          "SELECT id FROM kiosk_sessions WHERE session_id = ?"
+        )
+        .get(sessionId);
+
+      if (!session) {
+        return res.status(404).json({
+          success: false,
+          message: "Kiosk session not found.",
+        });
+      }
+
+      const uploadFolder = path.join(
+        process.cwd(),
+        "uploads"
       );
 
-    return res.json({
-      success: true,
-      message: "Document uploaded successfully.",
-      documentId: result.lastInsertRowid,
-      fileName,
-    });
-  } catch (error) {
-    console.error("Document upload error:", error);
+      if (!fs.existsSync(uploadFolder)) {
+        fs.mkdirSync(uploadFolder, {
+          recursive: true,
+        });
+      }
 
-    return res.status(500).json({
-      success: false,
-      message: "Unable to store document.",
-    });
+      const safeFileName = fileName.replace(
+        /[^a-zA-Z0-9._-]/g,
+        "_"
+      );
+
+      const storedName =
+        `${sessionId}-${Date.now()}-${safeFileName}`;
+
+      const filePath = path.join(
+        uploadFolder,
+        storedName
+      );
+
+      const base64Data = fileData.includes(",")
+        ? fileData.split(",")[1]
+        : fileData;
+
+      const buffer = Buffer.from(
+        base64Data,
+        "base64"
+      );
+
+      fs.writeFileSync(filePath, buffer);
+
+      /* =====================================================
+         OCR USING TESSERACT.JS
+         ===================================================== */
+
+      let extractedText = "";
+
+      if (
+        mimeType === "image/jpeg" ||
+        mimeType === "image/jpg" ||
+        mimeType === "image/png" ||
+        mimeType === "image/webp"
+      ) {
+        let worker;
+
+        try {
+          console.log(
+            "Starting OCR for:",
+            fileName
+          );
+
+          worker = await createWorker("eng");
+
+          const result =
+            await worker.recognize(buffer);
+
+          extractedText =
+            result.data.text?.trim() || "";
+
+          console.log(
+            "OCR completed. Characters extracted:",
+            extractedText.length
+          );
+        } catch (ocrError) {
+          console.error(
+            "OCR error:",
+            ocrError
+          );
+        } finally {
+          if (worker) {
+            try {
+              await worker.terminate();
+            } catch (terminateError) {
+              console.error(
+                "OCR worker termination error:",
+                terminateError
+              );
+            }
+          }
+        }
+      } else {
+        console.log(
+          "OCR skipped because file is not a supported image:",
+          mimeType
+        );
+      }
+
+      /* =====================================================
+         SAVE DOCUMENT + OCR TEXT
+         ===================================================== */
+
+      const result = db
+        .prepare(`
+          INSERT INTO medical_documents (
+            session_id,
+            original_name,
+            stored_name,
+            file_path,
+            mime_type,
+            document_type,
+            extracted_text
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          sessionId,
+          fileName,
+          storedName,
+          filePath,
+          mimeType,
+          "Medical Document",
+          extractedText
+        );
+
+      return res.json({
+        success: true,
+        message:
+          "Document uploaded successfully.",
+        documentId:
+          result.lastInsertRowid,
+        fileName,
+        extractedText,
+      });
+    } catch (error) {
+      console.error(
+        "Document upload error:",
+        error
+      );
+
+      return res.status(500).json({
+        success: false,
+        message:
+          "Unable to store document.",
+      });
+    }
   }
-});
+);
 
 /* =========================================================
    COMPLETE KIOSK SESSION
    ========================================================= */
 
-router.post("/kiosk/:sessionId/complete", (req, res) => {
-  try {
-    const { sessionId } = req.params;
+router.post(
+  "/kiosk/:sessionId/complete",
+  (req, res) => {
+    try {
+      const { sessionId } = req.params;
 
-    const {
-      summaryText,
-      aiGenerated,
-    } = req.body;
+      const {
+        summaryText,
+        aiGenerated,
+      } = req.body;
 
-    const session = db
-      .prepare(
-        "SELECT id FROM kiosk_sessions WHERE session_id = ?"
-      )
-      .get(sessionId);
+      const session = db
+        .prepare(
+          "SELECT id FROM kiosk_sessions WHERE session_id = ?"
+        )
+        .get(sessionId);
 
-    if (!session) {
-      return res.status(404).json({
+      if (!session) {
+        return res.status(404).json({
+          success: false,
+          message:
+            "Kiosk session not found.",
+        });
+      }
+
+      db.prepare(`
+        INSERT INTO clinical_summaries (
+          session_id,
+          summary_text,
+          ai_generated
+        )
+        VALUES (?, ?, ?)
+        ON CONFLICT(session_id)
+        DO UPDATE SET
+          summary_text = excluded.summary_text,
+          ai_generated = excluded.ai_generated,
+          updated_at = CURRENT_TIMESTAMP
+      `).run(
+        sessionId,
+        summaryText || "",
+        aiGenerated ? 1 : 0
+      );
+
+      db.prepare(`
+        UPDATE kiosk_sessions
+        SET
+          status = 'completed',
+          completed_at = CURRENT_TIMESTAMP
+        WHERE session_id = ?
+      `).run(sessionId);
+
+      return res.json({
+        success: true,
+        message:
+          "Patient response completed.",
+      });
+    } catch (error) {
+      console.error(
+        "Kiosk completion error:",
+        error
+      );
+
+      return res.status(500).json({
         success: false,
-        message: "Kiosk session not found.",
+        message:
+          "Unable to complete patient response.",
       });
     }
-
-    db.prepare(`
-      INSERT INTO clinical_summaries (
-        session_id,
-        summary_text,
-        ai_generated
-      )
-      VALUES (?, ?, ?)
-      ON CONFLICT(session_id)
-      DO UPDATE SET
-        summary_text = excluded.summary_text,
-        ai_generated = excluded.ai_generated,
-        updated_at = CURRENT_TIMESTAMP
-    `).run(
-      sessionId,
-      summaryText || "",
-      aiGenerated ? 1 : 0
-    );
-
-    db.prepare(`
-      UPDATE kiosk_sessions
-      SET
-        status = 'completed',
-        completed_at = CURRENT_TIMESTAMP
-      WHERE session_id = ?
-    `).run(sessionId);
-
-    return res.json({
-      success: true,
-      message: "Patient response completed.",
-    });
-  } catch (error) {
-    console.error("Kiosk completion error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Unable to complete patient response.",
-    });
   }
-});
+);
 
 /* =========================================================
    GET ALL KIOSK SESSIONS
@@ -470,11 +556,15 @@ router.get("/kiosk", (_req, res) => {
       patients,
     });
   } catch (error) {
-    console.error("Kiosk list error:", error);
+    console.error(
+      "Kiosk list error:",
+      error
+    );
 
     return res.status(500).json({
       success: false,
-      message: "Unable to load kiosk sessions.",
+      message:
+        "Unable to load kiosk sessions.",
     });
   }
 });
@@ -483,66 +573,74 @@ router.get("/kiosk", (_req, res) => {
    GET ONE COMPLETE KIOSK SESSION
    ========================================================= */
 
-router.get("/kiosk/:sessionId", (req, res) => {
-  try {
-    const { sessionId } = req.params;
+router.get(
+  "/kiosk/:sessionId",
+  (req, res) => {
+    try {
+      const { sessionId } = req.params;
 
-    const session = db
-      .prepare(`
-        SELECT *
-        FROM kiosk_sessions
-        WHERE session_id = ?
-      `)
-      .get(sessionId);
+      const session = db
+        .prepare(`
+          SELECT *
+          FROM kiosk_sessions
+          WHERE session_id = ?
+        `)
+        .get(sessionId);
 
-    if (!session) {
-      return res.status(404).json({
+      if (!session) {
+        return res.status(404).json({
+          success: false,
+          message:
+            "Kiosk session not found.",
+        });
+      }
+
+      const responses = db
+        .prepare(`
+          SELECT *
+          FROM conversation_responses
+          WHERE session_id = ?
+          ORDER BY created_at ASC
+        `)
+        .all(sessionId);
+
+      const documents = db
+        .prepare(`
+          SELECT *
+          FROM medical_documents
+          WHERE session_id = ?
+          ORDER BY created_at ASC
+        `)
+        .all(sessionId);
+
+      const summary = db
+        .prepare(`
+          SELECT *
+          FROM clinical_summaries
+          WHERE session_id = ?
+        `)
+        .get(sessionId);
+
+      return res.json({
+        success: true,
+        session,
+        responses,
+        documents,
+        summary: summary || null,
+      });
+    } catch (error) {
+      console.error(
+        "Kiosk detail error:",
+        error
+      );
+
+      return res.status(500).json({
         success: false,
-        message: "Kiosk session not found.",
+        message:
+          "Unable to load patient history.",
       });
     }
-
-    const responses = db
-      .prepare(`
-        SELECT *
-        FROM conversation_responses
-        WHERE session_id = ?
-        ORDER BY created_at ASC
-      `)
-      .all(sessionId);
-
-    const documents = db
-      .prepare(`
-        SELECT *
-        FROM medical_documents
-        WHERE session_id = ?
-        ORDER BY created_at ASC
-      `)
-      .all(sessionId);
-
-    const summary = db
-      .prepare(`
-        SELECT *
-        FROM clinical_summaries
-        WHERE session_id = ?
-      `)
-      .get(sessionId);
-
-    return res.json({
-      success: true,
-      session,
-      responses,
-      documents,
-      summary: summary || null,
-    });
-  } catch (error) {
-    console.error("Kiosk detail error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Unable to load patient history.",
-    });
   }
-});
+);
 
 export default router;
